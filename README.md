@@ -35,16 +35,17 @@ Anything that must act on the state inside a block, right after something happen
 - **Backruns.** Close a price gap the moment a swap opens it. [Ready: `backrun/`](backrun/).
 - **Liquidations.** Repay a position in the same block as the price update that makes it unsafe.
 - **Keepers.** Rebalance, settle or update only when the state calls for it, with the check done for free.
-- **Order and intent fills.** Price a fill on the exact state it will execute on.
+- **Order and intent fills.** Price a fill on the exact state it will execute on. [Ready: `uniswapx-fill/`](uniswapx-fill/)
 - **Games, auctions and claims.** Decide on the last state of the block, not a stale one.
 
-Only `backrun/` is a recipe today. The others are open for anyone to build, and new recipes are welcome.
+`backrun/` and `uniswapx-fill/` are recipes today. The others are open for anyone to build, and new recipes are welcome.
 
 ## Recipes
 
 | Recipe | What it does |
 |---|---|
 | [`backrun/`](backrun/) | Backruns every block with no capital and no gas. It solves arbitrage cycles over Uniswap V2, V3 and V4 inside the block and sizes each trade to the exact optimum. |
+| [`uniswapx-fill/`](uniswapx-fill/) | Fills UniswapX orders with no inventory and no mempool race. It resolves the order's price at the execution block's own clock inside the block, and pays for its own inclusion or reverts for free. |
 
 Each recipe is self-contained. Open its README and run its commands from its directory.
 
