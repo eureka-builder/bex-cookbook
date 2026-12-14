@@ -1,0 +1,45 @@
+# Copy to bot.toml and fill in. bot.toml is gitignored: it can hold rpc URLs with keys.
+
+# Builder endpoints, most-preferred first.
+endpoints = ["https://rpc.eurekabuilder.xyz"]
+
+# Your mainnet node. Everything the bot reads is the head block; no archive needed.
+rpc_http = "http://127.0.0.1:8545"
+# rpc_ws = "ws://127.0.0.1:8546"    # optional; the bot polls rpc_http when absent
+
+# Solver runtime code, extracted by contracts/script/RuntimeCode.s.sol. In code mode the
+# builder executes the solver's bytecode directly: no deployment needed, ever, for the compute.
+solver_code = "contracts/out-runtime/solver.hex"
+
+# Executor runtime code, for simulate's state-override evaluation before you deploy.
+# Remove once `executor` below is a live deployment.
+executor_code = "contracts/out-runtime/executor.hex"
+
+# The deployed LiquidationExecutor. Deploy once per pair configuration, permissionlessly:
+# the contract has no owner and needs nothing after deployment.
+executor = "0x0000000000000000000000000000000000000000"
+
+# Name of the environment variable holding the signer key (hex). Use a key that holds nothing
+# else: it signs requests and never needs ETH.
+signer_key_env = "BEX_SIGNER_KEY"
+
+# Share of the profit that goes to the builder, in bps. 5000 halves every batch; the incumbents
+# the measurement chapter describes pay near zero in priority fees because their inclusion is
+# not auctioned, while yours is a share of real profit. The executor pays the greater of this
+# share and the inclusion bar.
+builder_share_bps = 5000
+
+# Who receives the profit after the builder's share. Default: the signer itself.
+# payout_address = "0x..."
+
+# Operator floor in wei: below this profit no batch is worth a block slot. 0.002 ETH covers
+# the inclusion bar of a one-position batch at moderate basefee with margin.
+min_profit_wei = "2000000000000000"
+
+# Positions per request. One is the honest default: the execute gas ceiling (2M) and the
+# tick-crossing cost of the funding swap kill two-position batches. The README's craft chapter
+# shows the measurement.
+batch_size = 1
+
+# Milliseconds to wait after a head before sending, so the builder's block has content.
+send_delay_ms = 200
