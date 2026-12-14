@@ -1,75 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 pragma solidity 0.8.26;
 
-import {Test} from "forge-std/Test.sol";
+import {ForkTest, IAaveOracle, IAavePool, IDebtToken} from "./ForkTest.sol";
 import {LiquidationSolver, NoProfit} from "../src/LiquidationSolver.sol";
-
-interface IAavePool {
-    function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode) external;
-    function borrow(address asset, uint256 amount, uint256 interestRateMode, uint16 referralCode, address onBehalfOf) external;
-    function getUserAccountData(address user)
-        external
-        view
-        returns (uint256, uint256, uint256, uint256, uint256, uint256 healthFactor);
-}
-
-interface IAaveOracle {
-    function getAssetPrice(address asset) external view returns (uint256);
-}
-
-interface IWETH9T {
-    function deposit() external payable;
-    function approve(address spender, uint256 amount) external returns (bool);
-}
-
-interface IDebtToken {
-    function balanceOf(address) external view returns (uint256);
-}
+import {LiqPlan} from "../src/LiqTypes.sol";
 
 /// Solver tests on the same fabrication harness as the executor's: real borrowed positions,
 /// mocked crash, deterministic fork. The solver never sees a real cascade in testing either —
 /// it does not need to, for the same reason: health is health.
-contract LiquidationSolverTest is Test {
-    address constant AAVE_POOL = 0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2;
-    address constant AAVE_ORACLE = 0x54586bE62E3c3580375aE3723C145253060Ca0C2;
-    address constant WETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-    address constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
-    address constant USDC_VARIABLE_DEBT = 0x72E95b8931767C79bA4EeE721354d6E99a61D004;
-    address constant USDC_WETH_POOL = 0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640;
-
+contract LiquidationSolverTest is ForkTest {
     LiquidationSolver solver;
     address user1 = address(0x1111);
     address user2 = address(0x2222);
     address user3 = address(0x3333);
 
-    function setUp() public {
-        vm.createSelectFork(vm.envString("ETH_RPC_URL"), 26_628_000);
-        solver = new LiquidationSolver(AAVE_POOL, AAVE_ORACLE, WETH, USDC_VARIABLE_DEBT);
-    }
-
-    function _borrowMax(address user, uint256 collateralWeth) internal {
-        vm.deal(user, collateralWeth);
-        vm.startPrank(user);
-        IWETH9T(WETH).deposit{value: collateralWeth}();
-        IWETH9T(WETH).approve(AAVE_POOL, type(uint256).max);
-        IAavePool(AAVE_POOL).supply(WETH, collateralWeth, user, 0);
-        (,, uint256 avail,,,) = IAavePool(AAVE_POOL).getUserAccountData(user);
-        IAavePool(AAVE_POOL).borrow(USDC, avail * 96 / 100 / 100, 2, 0, user);
-        vm.stopPrank();
-    }
-
-    function _crashTo(uint256 numerator, uint256 denominator) internal {
-        uint256 real = IAaveOracle(AAVE_ORACLE).getAssetPrice(WETH);
-        vm.mockCall(
-            AAVE_ORACLE,
-            abi.encodeWithSelector(IAaveOracle.getAssetPrice.selector, WETH),
-            abi.encode(real * numerator / denominator)
-        );
-    }
-
-    function _hf(address user) internal view returns (uint256) {
-        (,,,,, uint256 hf) = IAavePool(AAVE_POOL).getUserAccountData(user);
-        return hf;
+    function setUp() public override {
+        super.setUp();
+        solver = new LiquidationSolver(AAVE_POOL, AAVE_ORACLE, WETH, USDC_VARIABLE_DEBT, A_WETH);
     }
 
     function _params(address[] memory users) internal view returns (LiquidationSolver.SolveParams memory) {
@@ -78,6 +25,7 @@ contract LiquidationSolverTest is Test {
             pool: USDC_WETH_POOL,
             debtAsset: USDC,
             zeroForOne: false,
+            sqrtPriceLimitX96: 0,
             debtDecimals: 6,
             bonusBps: 500,
             conversionBps: 100,
@@ -93,33 +41,34 @@ contract LiquidationSolverTest is Test {
     function testSolveAssemblesFullCloseBatch() public {
         _borrowMax(user1, 100 ether);
         _borrowMax(user2, 100 ether);
-        _crashTo(1, 2); // 50% — deep underwater, full close territory
+        _crashOracle(1, 2); // 50% — deep underwater, full close territory
         assertLt(_hf(user1), 0.95e18, "in full-close band");
 
         address[] memory users = new address[](2);
         users[0] = user1;
         users[1] = user2;
-        (LiquidationSolver.PositionOut[] memory positions, uint256 totalCover, uint256 profit,) =
-            solver.solve(_params(users));
+        LiqPlan memory plan = solver.solve(_params(users));
 
-        assertEq(positions.length, 2, "both positions assembled");
+        assertEq(plan.positions.length, 2, "both positions assembled");
         uint256 d1 = IDebtToken(USDC_VARIABLE_DEBT).balanceOf(user1);
-        uint256 d2 = IDebtToken(USDC_VARIABLE_DEBT).balanceOf(user2);
-        assertEq(positions[0].debtToCover, d1, "full debt covered in full-close band");
-        assertEq(totalCover, d1 + d2, "total matches");
-        assertGt(profit, 0, "profit estimate positive");
+        // the fabricated positions hold ~100 WETH each: at the halved oracle the collateral
+        // cap binds long before the full-close debt does - cover is the discounted cap
+        assertTrue(plan.positions[0].debtToCover < d1, "collateral cap binds");
+        assertTrue(plan.positions[0].debtToCover > d1 / 2, "cap still deep in the position");
+        assertEq(plan.debtAmount, plan.positions[0].debtToCover + plan.positions[1].debtToCover, "total matches");
+        assertGt(plan.minProfit, 0, "floor set");
     }
 
     function testSolveSkipsHealthyAndUnpriced() public {
         _borrowMax(user1, 100 ether);
-        _crashTo(1, 2);
+        _crashOracle(1, 2);
         address[] memory users = new address[](3);
         users[0] = user3; // never borrowed — unpriced, skipped
         users[1] = user1; // underwater — assembled
         users[2] = user2; // never borrowed either
-        (LiquidationSolver.PositionOut[] memory positions,,,) = solver.solve(_params(users));
-        assertEq(positions.length, 1, "only the dying");
-        assertEq(positions[0].user, user1);
+        LiqPlan memory plan = solver.solve(_params(users));
+        assertEq(plan.positions.length, 1, "only the dying");
+        assertEq(plan.positions[0].user, user1);
     }
 
     function testNoProfitWithoutCrash() public {
@@ -148,8 +97,8 @@ contract LiquidationSolverTest is Test {
 
         address[] memory users = new address[](1);
         users[0] = user1;
-        (LiquidationSolver.PositionOut[] memory positions,,,) = solver.solve(_params(users));
+        LiqPlan memory plan = solver.solve(_params(users));
         uint256 debt = IDebtToken(USDC_VARIABLE_DEBT).balanceOf(user1);
-        assertEq(positions[0].debtToCover, (debt + 1) / 2, "half close in the mild band");
+        assertEq(plan.positions[0].debtToCover, (debt + 1) / 2, "half close in the mild band");
     }
 }

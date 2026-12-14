@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {Position, LiqPlan} from "./LiqTypes.sol";
+
 interface IAavePool {
     function liquidationCall(
         address collateralAsset,
@@ -103,24 +105,6 @@ contract LiquidationExecutor {
 
     receive() external payable {}
 
-    struct Position {
-        address user;
-        uint256 debtToCover;
-    }
-
-    struct LiqPlan {
-        address pool;            // the Uniswap V3 WETH/debtAsset pool that funds and converts
-        address debtAsset;       // the debt token to borrow and repay positions with
-        bool zeroForOne;         // the pool direction whose output leg is the debt asset
-        uint256 debtAmount;      // exact debt-asset amount to borrow as swap output
-        uint160 sqrtPriceLimitX96; // conversion-cost bound for the funding swap
-        Position[] positions;    // the batch, all sharing (weth collateral, debtAsset)
-        uint256 minProfit;       // floor on realised profit, in wei of ETH/WETH
-        uint256 builderShareBps;
-        address recipient;       // address(0) pays the caller
-        bytes32 tag;
-    }
-
     /// Sends this contract's whole balance of `token` (address(0) is ETH) to block.coinbase.
     /// Anyone may call it. Reverts while a batch runs.
     function sweep(address token) external {
@@ -155,16 +139,17 @@ contract LiquidationExecutor {
         uint160 limit = plan.sqrtPriceLimitX96;
         if (limit == 0) {
             limit = plan.zeroForOne
-                ? 4_295_128_739 + 1 // MIN_SQRT_RATIO + 1
+                ? 4_295_128_739 + 1  // MIN_SQRT_RATIO + 1
                 : 1_461_446_703_485_210_103_287_273_052_203_988_822_378_723_970_342 - 1; // MAX_SQRT_RATIO - 1
         }
-        IUniV3Pool(plan.pool).swap(
-            address(this),
-            plan.zeroForOne,
-            -int256(plan.debtAmount),
-            limit,
-            abi.encode(plan.debtAsset, plan.positions)
-        );
+        IUniV3Pool(plan.pool)
+            .swap(
+                address(this),
+                plan.zeroForOne,
+                -int256(plan.debtAmount),
+                limit,
+                abi.encode(plan.debtAsset, plan.positions)
+            );
 
         uint256 afterwards = _holdings();
         if (afterwards < before + plan.minProfit) revert ProfitBelowPlan();
@@ -215,7 +200,8 @@ contract LiquidationExecutor {
         uint256 cleared;
         for (uint256 i; i < positions.length; ++i) {
             if (positions[i].debtToCover == 0) continue;
-            try IAavePool(aavePool).liquidationCall(weth, debtAsset, positions[i].user, positions[i].debtToCover, false) {
+            try IAavePool(aavePool)
+                .liquidationCall(weth, debtAsset, positions[i].user, positions[i].debtToCover, false) {
                 ++cleared;
             } catch {}
         }
