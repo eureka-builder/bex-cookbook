@@ -55,3 +55,35 @@ jobs:
       - name: forge fmt, build, test (fork suites skip without ETH_RPC_URL)
         working-directory: backrun/contracts
         run: forge fmt --check && forge build && forge test
+
+  liquidation-rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: liquidation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: liquidation
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  liquidation-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - name: forge fmt, build, test (fork suites skip without ETH_RPC_URL)
+        working-directory: liquidation/contracts
+        run: forge fmt --check && forge build && forge test

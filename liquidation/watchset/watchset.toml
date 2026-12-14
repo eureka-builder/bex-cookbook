@@ -1,0 +1,18 @@
+# The watch set: positions you believe will be underwater when the market moves. Largest first:
+# under gas pressure the first shards matter most. Production means curating your own; these
+# are large real WETH-collateral/USDC-debt positions, suitable for simulate and replay.
+
+# The Uniswap V3 pool that funds the batch and converts the seizure: one interaction is both,
+# because its output leg is the debt asset and its input leg is the collateral. WETH/USDC 0.05%.
+pool = "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640"
+debt_asset = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"   # USDC
+zero_for_one = false   # token0 = USDC: the debt asset is the output leg, token1 -> token0
+debt_decimals = 6
+bonus_bps = 500          # WETH liquidation bonus on Aave V3 mainnet
+conversion_bps = 150     # slippage allowance over oracle-value conversion incl. the pool fee
+execute_gas = "1800000"  # modelled batch cost at the configured batch size
+
+users = [
+  "0x98Cb1557bEabdf403D4ff7A44677769a6a0A5eB0",
+  "0xb3FB71136F90A796a01F82126A372F94438b975B",
+]
