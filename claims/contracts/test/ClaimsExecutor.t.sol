@@ -3,6 +3,7 @@ pragma solidity 0.8.26;
 
 import {ClaimsForkTest, ISplitMainFork} from "./ClaimsForkTest.sol";
 import {ClaimsExecutor, BadPlan, ProfitBelowPlan} from "../src/ClaimsExecutor.sol";
+import {ClaimsSolver} from "../src/ClaimsSolver.sol";
 import {ClaimSplit, ClaimPlan} from "../src/ClaimTypes.sol";
 
 /// Executor fork tests on the fabrication harness: a funded split pays the bounty through
@@ -10,12 +11,14 @@ import {ClaimSplit, ClaimPlan} from "../src/ClaimTypes.sol";
 /// atomically, and malformed plans revert before a wei moves.
 contract ClaimsExecutorTest is ClaimsForkTest {
     ClaimsExecutor executor;
+    ClaimsSolver solver;
     // deterministic fresh address: no code, no balance, nobody's counterparty on mainnet
     address recipient = address(uint160(uint256(keccak256("claims-recipe-recipient"))));
 
     function setUp() public override {
         super.setUp();
         executor = new ClaimsExecutor(SPLIT_MAIN);
+        solver = new ClaimsSolver(SPLIT_MAIN);
     }
 
     function _plan(ClaimSplit memory entry, uint256 minProfit) internal view returns (ClaimPlan memory) {
@@ -97,5 +100,41 @@ contract ClaimsExecutorTest is ClaimsForkTest {
         p.percentAllocations = new uint32[](0);
         vm.expectRevert(BadPlan.selector);
         executor.execute(p);
+    }
+
+    /// The wire contract the whole recipe stands on: the builder staticcalls `solve`, takes
+    /// its raw return data, and appends it to the `execute` selector verbatim. This test
+    /// reproduces that byte-for-byte — `planData` is the solver's actual returndata, not a
+    /// re-encoding — and proves the executor runs what the compute emitted.
+    function testSolverPlanExecutesVerbatim() public {
+        (, ClaimSplit memory entry) = _fabricate(5_000);
+        _fund(entry.split, 10 ether);
+        ClaimsSolver.SolveParams memory params = ClaimsSolver.SolveParams({
+            splits: _splitsOf(entry),
+            minProfitWei: 1,
+            weiPerGas: 1 gwei,
+            executeGas: 250_000,
+            builderShareBps: 8_500,
+            recipient: recipient,
+            tag: bytes32("e2e")
+        });
+
+        (bool solved, bytes memory planData) = address(solver).staticcall(abi.encodeCall(ClaimsSolver.solve, (params)));
+        require(solved, "solve reverted");
+        bytes memory execCalldata = abi.encodePacked(ClaimsExecutor.execute.selector, planData);
+
+        uint256 cbBefore = block.coinbase.balance;
+        uint256 rBefore = recipient.balance;
+        (bool ran, bytes memory ret) = address(executor).call(execCalldata);
+        require(ran, string(ret));
+
+        uint256 paid = (recipient.balance - rBefore) + (block.coinbase.balance - cbBefore);
+        assertEq(paid, 10 ether * 5_000 / 1e6 - 1, "bounty accounted to the wei");
+        assertEq(ISplitMainFork(SPLIT_MAIN).getETHBalance(entry.split), 0, "split drained");
+    }
+
+    function _splitsOf(ClaimSplit memory entry) internal pure returns (ClaimSplit[] memory splits) {
+        splits = new ClaimSplit[](1);
+        splits[0] = entry;
     }
 }
