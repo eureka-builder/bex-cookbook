@@ -24,7 +24,7 @@ solver_hex = open(os.path.join(ROOT, "contracts", "out-runtime", "solver.hex")).
 solver_bytes = bytes.fromhex(solver_hex[2:] if solver_hex.startswith("0x") else solver_hex)
 
 watch_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "example-watchset.json")
-entries = json.load(open(watch_path))
+entries = [tuple(e[k] for k in ("split", "accounts", "percent_allocations", "distributor_fee")) for e in json.load(open(watch_path))]
 
 SOLVE_SIG = "solve(((address,address[],uint32[],uint32)[],uint256,uint256,uint256,uint256,address,bytes32))"
 probe_addr = "0x0000000000000000000000000000000000000001"

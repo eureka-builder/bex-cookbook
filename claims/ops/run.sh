@@ -62,7 +62,7 @@ WORKDIR=$(abs "${BEX_WORKDIR:-$ROOT/ops/work}")
 
 # The values go into bot.toml as they are: refuse any that would break a TOML string or number.
 for v in BEX_ENDPOINT BEX_RPC_HTTP BEX_RPC_WS BEX_EXECUTOR BEX_PAYOUT_ADDRESS SOLVER_CODE EXECUTOR_CODE WORKDIR; do
-  case ${!v:-} in *[\"\\]* | *$'\n'* | *$'\r'*) echo "$v must not hold ", \\ or a line break" >&2; exit 2 ;; esac
+  case ${!v:-} in *[\"\\]* | *$'\n'* | *$'\r'*) echo "$v must not hold \", \\ or a line break" >&2; exit 2 ;; esac
 done
 for v in BEX_BUILDER_SHARE_BPS BEX_PENDING_CAP BEX_BATCH_SIZE BEX_MIN_PROFIT_WEI; do
   case ${!v:-0} in *[!0-9]*) echo "$v must be a decimal number" >&2; exit 2 ;; esac
