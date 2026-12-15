@@ -1,0 +1,35 @@
+# The watch set: 0xSplits V1 splits on Ethereum whose creation params carry a
+# distributorFee > 0. Regenerate the real one with:
+#   python3 watchset/generate.py        (needs SPLITS_BOUNTY_DB + BEX_RPC_HTTP)
+# These two entries are real fee>0 splits decoded from their creation transactions,
+# suitable for simulate and replay.
+
+# Modelled execute gas for one distribute+withdraw+payout (operator-measured; the fork
+# suite's execute path lands near 250k).
+execute_gas = "250000"
+
+# Modelled gas price for the cost floor, wei per gas unit.
+wei_per_gas = "1000000000"
+
+[[splits]]
+split = "0xf8843981e7846945960f53243ca2fd42a579f719"
+accounts = [
+  "0x138c3d30a724de380739aad9ec94e59e613a9008",
+  "0x442c01498ed8205bfd9aab6b8cc5c810ed070c8f",
+  "0x643aa0a61eadcc9cc202d1915d942d35d005400c",
+  "0xc3313847e2c4a506893999f9d53d07cda961a675",
+  "0xde21f729137c5af1b01d73af1dc21effa2b8a0d6",
+  "0xec8bfc8637247cee680444ba1e25fa5e151ba342",
+]
+percent_allocations = [50000, 50000, 10000, 50000, 40000, 800000]
+distributor_fee = 1000
+
+[[splits]]
+split = "0x4d8e8d1a236ad1743122ad537d0afa6552c92c17"
+accounts = [
+  "0x6c68b7cb55ffcb3c27051107caf3fdde5d9df239",
+  "0x7d266da484582f677ef48046fae129ba7de337ff",
+  "0xf8843981e7846945960f53243ca2fd42a579f719",
+]
+percent_allocations = [900000, 75000, 25000]
+distributor_fee = 5000

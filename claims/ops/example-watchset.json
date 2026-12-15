@@ -1,0 +1,15 @@
+[
+  {
+    "split": "0xf8843981e7846945960f53243ca2fd42a579f719",
+    "accounts": [
+      "0x138c3d30a724de380739aad9ec94e59e613a9008",
+      "0x442c01498ed8205bfd9aab6b8cc5c810ed070c8f",
+      "0x643aa0a61eadcc9cc202d1915d942d35d005400c",
+      "0xc3313847e2c4a506893999f9d53d07cda961a675",
+      "0xde21f729137c5af1b01d73af1dc21effa2b8a0d6",
+      "0xec8bfc8637247cee680444ba1e25fa5e151ba342"
+    ],
+    "percent_allocations": [50000, 50000, 10000, 50000, 40000, 800000],
+    "distributor_fee": 1000
+  }
+]

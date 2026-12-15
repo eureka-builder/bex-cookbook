@@ -1,0 +1,44 @@
+# Copy to bot.toml and fill in. bot.toml is gitignored: it can hold rpc URLs with keys.
+
+# Builder endpoints, most-preferred first.
+endpoints = ["https://rpc.eurekabuilder.xyz"]
+
+# Your mainnet node. Everything the bot reads is the head block; no archive needed.
+rpc_http = "http://127.0.0.1:8545"
+# rpc_ws = "ws://127.0.0.1:8546"    # optional; the bot polls rpc_http when absent
+
+# Solver runtime code, extracted by contracts/script/RuntimeCode.s.sol. In code mode the
+# builder executes the solver's bytecode directly: no deployment needed, ever, for the compute.
+solver_code = "contracts/out-runtime/solver.hex"
+
+# Executor runtime code, for simulate's state-override evaluation before you deploy.
+# Remove once `executor` below is a live deployment.
+executor_code = "contracts/out-runtime/executor.hex"
+
+# The deployed ClaimsExecutor. Deploy once, permissionlessly: the contract has no owner and
+# needs nothing after deployment - SplitMain is its only dependency and it is immutable.
+executor = "0x0000000000000000000000000000000000000000"
+
+# Name of the environment variable holding the signer key (hex). Use a key that holds nothing
+# else: it signs requests and never needs ETH.
+signer_key_env = "BEX_SIGNER_KEY"
+
+# Share of the profit that goes to the builder, in bps. The executor pays the greater of this
+# share and the inclusion bar; on a bounty measured in thousandths of an ETH, the bar usually
+# wins, which is the honest economics of this market.
+builder_share_bps = 5000
+
+# Who receives the profit after the builder's share. Default: the signer itself.
+# payout_address = "0x..."
+
+# Operator floor in wei: below this profit no claim is worth a block slot. 0.002 ETH is the
+# recipe's suggested start - roughly the inclusion bar of a claim at moderate basefee plus
+# margin. The measured market chapter of the README is why this number is not smaller.
+min_profit_wei = "2000000000000000"
+
+# Splits per request. 32 is the honest default: half the solver's 64-entry ceiling, cheap
+# compute, and the watch set is small enough that one or two shards cover it.
+batch_size = 32
+
+# Milliseconds to wait after a head before sending, so the builder's block has content.
+send_delay_ms = 200

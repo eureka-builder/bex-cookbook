@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Generate watchset/watchset.toml from a splits bounty-scan database.
+
+The scan DB (`splits` table: chain, address, factory, block, version, owner, creator, fee,
+recipients, first_seen, tx_hash, allocs, total_alloc) records every split a scanner saw.
+V1 rows on ethereum with fee > 0 are the candidate set; their distribute params are NOT
+stored - they live in the creation transaction's calldata, which this script fetches and
+decodes. Params are emitted exactly as created: SplitMain accepts them in one order only
+(strictly ascending accounts), and that is the order the creation call already carried.
+
+Usage:
+  python3 watchset/generate.py [--db PATH] [--out PATH] [--chain ethereum] [--min-fee N]
+
+Environment:
+  SPLITS_BOUNTY_DB   scan database path (default /tmp/splits_bounty.db)
+  BEX_RPC_HTTP       mainnet JSON-RPC for creation-tx fetches (default http://127.0.0.1:8545)
+
+Output: watchset.toml on stdout-shaped file at --out (default watchset/watchset.toml).
+Splits whose creation tx cannot be decoded are skipped with a warning on stderr; a watch
+set that silently dropped entries would lie about its coverage, so the skip count prints.
+"""
+import argparse, json, os, sqlite3, sys
+import requests
+
+RPC = os.environ.get("BEX_RPC_HTTP", "http://127.0.0.1:8545")
+DB = os.environ.get("SPLITS_BOUNTY_DB", "/tmp/splits_bounty.db")
+
+# createSplit(address[],uint32[],uint32,address) selector on SplitMain V1
+CREATE_SPLIT_SELECTOR = "0x7601f782"
+
+
+def rpc(method, params):
+    r = requests.post(
+        RPC,
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+        timeout=30,
+    )
+    r.raise_for_status()
+    out = r.json()
+    if "error" in out:
+        raise RuntimeError(out["error"])
+    return out["result"]
+
+
+def words(data_hex):
+    h = data_hex[2:] if data_hex.startswith("0x") else data_hex
+    if len(h) < 8 + 64 * 4:
+        return None
+    if h[:8] != CREATE_SPLIT_SELECTOR[2:]:
+        return None
+    h = h[8:]  # strip selector
+    return [h[i * 64 : (i + 1) * 64] for i in range(len(h) // 64)]
+
+
+def tail(ws, off_bytes):
+    wi = off_bytes // 32
+    if wi >= len(ws):
+        return None
+    n = int(ws[wi], 16)
+    if wi + 1 + n > len(ws):
+        return None
+    return ws[wi + 1 : wi + 1 + n]
+
+
+def decode_create_split(tx_input):
+    """Return (accounts, percent_allocations, distributor_fee) or None."""
+    ws = words(tx_input)
+    if ws is None or len(ws) < 4:
+        return None
+    try:
+        accts_w = tail(ws, int(ws[0], 16))
+        allocs_w = tail(ws, int(ws[1], 16))
+        fee = int(ws[2], 16)
+    except (ValueError, IndexError):
+        return None
+    if not accts_w or not allocs_w or len(accts_w) != len(allocs_w):
+        return None
+    accounts = ["0x" + w[24:] for w in accts_w]
+    allocs = [int(w, 16) for w in allocs_w]
+    return accounts, allocs, fee
+
+
+def toml_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default=DB)
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "watchset.toml"))
+    ap.add_argument("--chain", default="ethereum")
+    ap.add_argument("--min-fee", type=int, default=1, help="minimum distributorFee (1e6=100%)")
+    args = ap.parse_args()
+
+    con = sqlite3.connect(args.db)
+    # The DB's own fee column is not trustworthy for v1 rows (the scanner never decoded v1
+    # creation params, so it sits at 0): every candidate's fee comes out of the creation
+    # transaction below, and only decoded fee>0 entries are emitted.
+    rows = con.execute(
+        "SELECT address, tx_hash, fee FROM splits WHERE chain=? AND version='v1' ORDER BY first_seen DESC",
+        (args.chain,),
+    ).fetchall()
+    con.close()
+    print(f"{len(rows)} v1 {args.chain} splits in {args.db}; decoding creation txs", file=sys.stderr)
+
+    entries, skipped = [], 0
+    for addr, tx_hash, fee in rows:
+        try:
+            tx = rpc("eth_getTransactionByHash", [tx_hash])
+            if not tx:
+                raise RuntimeError("tx not found")
+            dec = decode_create_split(tx.get("input", ""))
+            if dec is None:
+                raise RuntimeError("not a decodable createSplit")
+            accounts, allocs, tx_fee = dec
+            if tx_fee < args.min_fee:
+                skipped += 1
+                continue
+            if tx_fee != fee:
+                print(
+                    f"warn: {addr} db fee {fee} != tx fee {tx_fee}; using tx",
+                    file=sys.stderr,
+                )
+            entries.append(
+                {
+                    "split": addr.lower(),
+                    "accounts": accounts,
+                    "percent_allocations": allocs,
+                    "distributor_fee": tx_fee,
+                }
+            )
+        except Exception as e:
+            skipped += 1
+            print(f"skip {addr}: {e}", file=sys.stderr)
+
+    out = [
+        "# Generated by watchset/generate.py - do not hand-edit.",
+        "# Regenerate: python3 watchset/generate.py",
+        "",
+        'execute_gas = "250000"',
+        'wei_per_gas = "1000000000"',
+        "",
+    ]
+    for e in entries:
+        out.append("[[splits]]")
+        out.append(f"split = {toml_str(e['split'])}")
+        out.append("accounts = [")
+        for a in e["accounts"]:
+            out.append(f"  {toml_str(a)},")
+        out.append("]")
+        out.append("percent_allocations = [" + ", ".join(map(str, e["percent_allocations"])) + "]")
+        out.append(f"distributor_fee = {e['distributor_fee']}")
+        out.append("")
+
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    with open(args.out, "w") as f:
+        f.write("\n".join(out))
+    print(
+        f"wrote {len(entries)} splits to {args.out} ({skipped} skipped)",
+        file=sys.stderr,
+    )
+
+
+if __name__ == "__main__":
+    main()

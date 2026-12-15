@@ -7,3 +7,6 @@
 [submodule "liquidation/contracts/lib/forge-std"]
 	path = liquidation/contracts/lib/forge-std
 	url = https://github.com/foundry-rs/forge-std
+[submodule "claims/contracts/lib/forge-std"]
+	path = claims/contracts/lib/forge-std
+	url = https://github.com/foundry-rs/forge-std
