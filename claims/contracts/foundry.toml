@@ -1,0 +1,9 @@
+[profile.default]
+src = "src"
+out = "out"
+solc = "0.8.26"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 20000
+via_ir = false
+fs_permissions = [{ access = "read", path = "./" }, { access = "read-write", path = "./out-runtime" }]
